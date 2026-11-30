@@ -54,6 +54,8 @@ def _command() -> list[str]:
 
 def _connect(args) -> tuple[int, socket.socket]:
     """Send one request to the helper's socket; (exit code, the connection)."""
+    if not hasattr(socket, "AF_UNIX"):  # e.g. Windows dev machines: no helper socket
+        raise OSError("Unix sockets are not available on this platform")
     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     conn.settimeout(60)
     conn.connect(settings.BACKUP_ADMIN_SOCKET)
@@ -109,6 +111,8 @@ def upload_dump(upload) -> dict:
             out, _ = process.communicate(timeout=600)
             code = process.returncode
         else:
+            if not hasattr(socket, "AF_UNIX"):
+                raise OSError("Unix sockets are not available on this platform")
             conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             conn.settimeout(600)
             conn.connect(settings.BACKUP_ADMIN_SOCKET)
