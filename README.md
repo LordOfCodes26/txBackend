@@ -141,7 +141,7 @@ after upgrading packages in the dev venv.
 - **Soft delete**: inherit `common.models.SoftDeleteModel`; make unique constraints
   partial on `deleted_at IS NULL`.
 
-## Translations (English / Korean, DPRK usage)
+## Translations (English)
 
 User-facing messages are wrapped in `gettext_lazy` (`_("...")`); clients pick the language
 with `Accept-Language`. After adding or changing a message:
