@@ -177,6 +177,13 @@ nginx -t 2>/dev/null || { nginx -t; die "nginx rejected the configuration."; }
 systemctl reload nginx
 # Keep the last 3 frontend releases.
 ls -1dt /opt/frontend/releases/* | tail -n +4 | xargs -r rm -rf
+# Older Node.js versions: the frontend service, npm/npx and `mgmt deploy-frontend` now all
+# use /opt/node/$NODE_NAME (through /usr/local/bin/node).
+for old in /opt/node/*/; do
+    [[ "$(basename "$old")" == "$NODE_NAME" ]] && continue
+    rm -rf "$old"
+    note "removed old Node.js $(basename "$old")"
+done
 note "frontend $VERSION running on 127.0.0.1:3100, published at https://$SERVER_IP/"
 
 # ---------------------------------------------------------------------------------- 4. dev

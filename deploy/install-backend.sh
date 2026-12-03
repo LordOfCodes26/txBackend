@@ -288,6 +288,21 @@ if (( FAILED )); then
     exit 1
 fi
 
+# ---------------------------------------------------------------------------- cleanup
+# Only after a healthy install. The unpacked bundle is not needed any more (the release is
+# a copy, and setup-dev.sh unpacks the .tar.gz itself); keep the newest 3 releases (never the
+# running one), as `mgmt deploy-backend` does, so the previous ones stay for a roll back.
+say "Cleaning up"
+rm -rf "$WORK"
+echo "    removed the unpacked bundle ($WORK)"
+ACTIVE=$(readlink -f /opt/backend/current)
+ls -1dt /opt/backend/releases/*/ 2>/dev/null | tail -n +4 | while read -r old; do
+    [[ "$(readlink -f "$old")" == "$ACTIVE" ]] && continue
+    rm -rf "$old"
+    echo "    removed old release $(basename "$old")"
+done
+echo "    releases kept: $(ls -1t /opt/backend/releases | head -3 | tr '\n' ' ')"
+
 cat <<EOF
 
 $(printf '\033[32m')Installed $VERSION successfully.$(printf '\033[0m')
