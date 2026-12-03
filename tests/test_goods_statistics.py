@@ -116,6 +116,20 @@ def test_the_period_counts_sales_paid_in_it(auth_client, cafe):
     assert rows["Cake"]["sold"] == 0  # goods without sales are listed too
 
 
+def test_a_removed_goods_past_sales_still_count(auth_client, cafe):
+    from apps.goods import services
+
+    now = timezone.now()
+    sale(cafe, [(cafe.cake, 2)], when=now)
+    services.delete_good(actor=None, good=cafe.cake)
+    rows = by_name(auth_client(cafe.user).get(STATS))
+    assert (rows["Cake"]["sold"], rows["Cake"]["money"], rows["Cake"]["removed"]) == (2, "8.00", True)
+    assert rows["Tea"]["removed"] is False
+    # A removed good without sales in the period is left out.
+    after = (now + timedelta(hours=1)).isoformat()
+    assert "Cake" not in by_name(auth_client(cafe.user).get(STATS, {"confirmed_after": after}))
+
+
 def test_who_may_see_goods_statistics(auth_client, cafe, make_user):
     sale(cafe, [(cafe.foreign, 1)])
     assert auth_client(make_user(Roles.DEVELOPER)).get(STATS).status_code == 403

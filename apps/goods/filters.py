@@ -40,6 +40,8 @@ class InventoryMovementFilter(django_filters.FilterSet):
     created_after = django_filters.IsoDateTimeFilter(field_name="created_at", lookup_expr="gte")
     created_before = django_filters.IsoDateTimeFilter(field_name="created_at", lookup_expr="lt")
     category = django_filters.NumberFilter(field_name="good__category")
+    # By id, so a removed good's movements are found too.
+    good = django_filters.NumberFilter(field_name="good")
 
     class Meta:
         model = InventoryMovement

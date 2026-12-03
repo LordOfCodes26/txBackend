@@ -193,10 +193,11 @@ class GoodSerializer(serializers.ModelSerializer):
             "rental",
             "court_prices",
             "images",
+            "deleted_at",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "quantity", "created_at", "updated_at"]
+        read_only_fields = ["id", "quantity", "deleted_at", "created_at", "updated_at"]
 
     def get_currency(self, obj) -> str:
         return settings.CURRENCY
@@ -404,3 +405,4 @@ class GoodStatisticsSerializer(serializers.Serializer):
         allow_null=True, help_text="Units in stock now; null when stock is not tracked."
     )
     currency = serializers.CharField()
+    removed = serializers.BooleanField(help_text="The good is removed; its past sales count.")

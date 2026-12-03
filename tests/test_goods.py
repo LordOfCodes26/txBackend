@@ -122,9 +122,55 @@ def test_update_audits_price_change(seller_manager, make_good):
 def test_soft_delete_hides_good_and_keeps_history(seller_manager, make_good):
     good = make_good(quantity=3)
     assert seller_manager.delete(f"{GOODS}{good.pk}/").status_code == 204
-    assert seller_manager.get(f"{GOODS}{good.pk}/").status_code == 404
+    assert good.pk not in [g["id"] for g in seller_manager.get(GOODS).json()["results"]]
     assert Good.all_objects.get(pk=good.pk).is_active is False
     assert InventoryMovement.objects.filter(good=good).exists()
+    # Its page still opens (past sales link to it), marked removed, with its movements.
+    page = seller_manager.get(f"{GOODS}{good.pk}/")
+    assert page.status_code == 200 and page.json()["deleted_at"] is not None
+    moves = seller_manager.get(MOVEMENTS, {"good": good.pk})
+    assert moves.status_code == 200 and moves.json()["count"] == 1
+    # It cannot be changed while removed.
+    assert seller_manager.patch(f"{GOODS}{good.pk}/", {"price": "9.00"}).status_code == 404
+
+
+@pytest.mark.django_db
+def test_restore_a_removed_good(seller_manager, make_good):
+    good = make_good(quantity=3, sku="T-1")
+    keep = make_good(name="Cake")
+    seller_manager.delete(f"{GOODS}{good.pk}/")
+    removed = seller_manager.get(f"{GOODS}deleted/").json()["results"]
+    assert [g["id"] for g in removed] == [good.pk]
+    assert keep.pk not in [g["id"] for g in removed]
+
+    response = seller_manager.post(f"{GOODS}{good.pk}/restore/")
+    assert response.status_code == 200, response.content
+    assert (response.json()["deleted_at"], response.json()["is_active"]) == (None, True)
+    assert response.json()["quantity"] == 3
+    assert seller_manager.get(f"{GOODS}deleted/").json()["results"] == []
+    assert AuditLog.objects.filter(action="good.restored", entity_id=str(good.pk)).exists()
+    # Only removed goods can be restored.
+    assert seller_manager.post(f"{GOODS}{keep.pk}/restore/").status_code == 404
+
+
+@pytest.mark.django_db
+def test_restore_refused_while_its_sku_is_taken(seller_manager, make_good):
+    good = make_good(sku="T-1")
+    seller_manager.delete(f"{GOODS}{good.pk}/")
+    make_good(name="New tea", sku="t-1")
+    response = seller_manager.post(f"{GOODS}{good.pk}/restore/")
+    assert response.status_code == 400
+    assert "sku" in response.json()["error"]["details"]
+    assert Good.all_objects.get(pk=good.pk).deleted_at is not None
+
+
+@pytest.mark.django_db
+def test_who_may_restore_goods(auth_client, make_user, make_good):
+    good = make_good()
+    services.delete_good(actor=None, good=good)
+    viewer = auth_client(make_user(Roles.DEVELOPER))
+    assert viewer.get(f"{GOODS}deleted/").status_code == 403
+    assert viewer.post(f"{GOODS}{good.pk}/restore/").status_code == 403
 
 
 @pytest.mark.django_db

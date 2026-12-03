@@ -54,12 +54,15 @@ ALL_GOOD_ACTIONS = (
     "statistics_export",
     "prices",
     "price",
+    "deleted",
+    "restore",
 )
 
 
 def goods_sold(goods, after, before) -> list[dict]:
     """Per good of `goods`: units sold, paid sales and money taken in [after, before) (either
-    may be None), and the stock now; the most money first."""
+    may be None), and the stock now; the most money first. Removed goods are listed only
+    when they sold in the period (`removed`: true), so their past sales still count."""
     from apps.purchases.models import PurchaseItem, PurchaseKind, PurchaseStatus
 
     items = PurchaseItem.objects.filter(
@@ -84,6 +87,9 @@ def goods_sold(goods, after, before) -> list[dict]:
     rows = []
     for good in goods:
         sold = totals.get(good.pk, {})
+        removed = good.deleted_at is not None
+        if removed and not sold:
+            continue
         rows.append(
             {
                 "good": good.pk,
@@ -99,6 +105,7 @@ def goods_sold(goods, after, before) -> list[dict]:
                 "cash": sold.get("cash") or zero,
                 "stock": good.quantity if good.track_stock else None,
                 "currency": settings.CURRENCY,
+                "removed": removed,
             }
         )
     rows.sort(key=lambda row: (-row["money"], -row["sold"], row["name"]))
@@ -130,6 +137,8 @@ class GoodViewSet(BuildingScopedMixin, SellerScopedQuerysetMixin, viewsets.Model
         "statistics_export": ["purchase.report.view"],
         "prices": ["good.update"],
         "price": ["good.update"],
+        "deleted": ["good.delete"],
+        "restore": ["good.delete"],
     }
     seller_actions = ALL_GOOD_ACTIONS
     scope_permission = "good.view"
@@ -141,6 +150,35 @@ class GoodViewSet(BuildingScopedMixin, SellerScopedQuerysetMixin, viewsets.Model
     filterset_class = GoodFilter
     search_fields = ["name", "description", "sku", "service_position__seller__name"]
     ordering_fields = ["name", "price", "quantity", "created_at"]
+
+    def get_queryset(self):
+        # Removed goods: listed and restored here; their page opens (read only, as their
+        # past sales link to it), and their sales still count in the sales report.
+        if self.action in ("deleted", "restore"):
+            self.queryset = Good.all_objects.filter(deleted_at__isnull=False)
+        elif self.action in ("retrieve", "statistics", "statistics_export"):
+            self.queryset = Good.all_objects.all()
+        if self.action in ("deleted", "restore", "retrieve", "statistics", "statistics_export"):
+            self.queryset = self.queryset.select_related(
+                "service_position__seller", "rental", "category", "preferential"
+            ).prefetch_related("images", "court_prices")
+        return super().get_queryset()
+
+    @extend_schema(responses=GoodSerializer(many=True))
+    @action(detail=False, methods=["get"])
+    def deleted(self, request):
+        """Removed goods and courts (newest first), with the list's search and filters."""
+        self.ordering = ["-deleted_at"]
+        return self.list(request)
+
+    @extend_schema(request=None, responses=GoodSerializer)
+    @action(detail=True, methods=["post"])
+    def restore(self, request, pk=None):
+        """Bring a removed good back, for sale again."""
+        good = self.get_object()
+        self._check_court(good.kind)
+        good = services.restore_good(actor=request.user, good=good)
+        return Response(GoodSerializer(good, context=self.get_serializer_context()).data)
 
     @staticmethod
     def owner_seller_id(obj):

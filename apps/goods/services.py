@@ -195,6 +195,30 @@ def delete_good(*, actor, good: Good) -> None:
 
 
 @transaction.atomic
+def restore_good(*, actor, good: Good) -> Good:
+    """Undo a remove: the good is back, for sale, with its stock, prices and photos. Refused
+    while its counter is removed, or while another good of the store uses its SKU."""
+    good = Good.all_objects.select_for_update().get(pk=good.pk)
+    if good.deleted_at is None:
+        return good
+    if good.service_position.deleted_at is not None:
+        raise ValidationError(
+            {"service_position": [_("Its counter is removed. Restore the counter first.")]}
+        )
+    if good.sku and Good.objects.filter(
+        sku__iexact=good.sku, service_position__seller_id=good.service_position.seller_id
+    ).exists():
+        raise ValidationError(
+            {"sku": [_("Another good of this store uses SKU %(sku)s now.") % {"sku": good.sku}]}
+        )
+    good.deleted_at = None
+    good.is_active = True
+    good.save(update_fields=["deleted_at", "is_active", "updated_at"])
+    record_audit("good.restored", actor=actor, entity=good, new_values=_good_snapshot(good))
+    return good
+
+
+@transaction.atomic
 def adjust_stock(
     *,
     actor,
